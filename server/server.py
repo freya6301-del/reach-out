@@ -32,7 +32,7 @@ MOVES = ("来", "拱", "蹭", "缩", "走", "甩", "说")
 SIDES = ("", "左", "右", "上", "下")
 SKINS = ("银", "珠", "墨", "爪", "泡", "蜜", "狗", "雪", "云", "幽灵", "星")
 HOWS = ("戳", "捏", "揉", "搓", "拉", "按", "甩")
-EVENTS = ("poke", "pinch", "hold", "scrub", "pull", "press", "fling", "up", "melt", "busy")
+EVENTS = ("poke", "pinch", "hold", "scrub", "pull", "press", "fling", "impact", "peek", "stay", "up", "melt", "busy")
 
 listeners: set[asyncio.Queue] = set()
 state = {"on": True, "diy": []}
@@ -171,6 +171,8 @@ async def touch(request: Request):
     if end not in ("up", "melt") or not did:
         return {"ok": False}
     text = f"【手】她{did}，一共 {number(b.get('held'), 1e5):.0f} 秒，最远扯开 {number(b.get('far'), 1e5) / 160:.1f} 厘米"
+    if b.get("triple") is True:
+        text += "，连续甩了三次，赖在边上了"
     if number(b.get("hot"), 1) > .5:
         text += "，搓得发烫"
     if number(b.get("hard"), 1) > .4:
