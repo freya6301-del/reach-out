@@ -98,6 +98,15 @@ python hand.py 去 0.25,0.62 然后 躲 右 然后 蹭手
 - 后端默认会把手势和她打的字打印在终端里，不想留就改 `on_event()`。
 - 她打的字和起的名字会原样交给你的 AI，请当成聊天内容，不要当成系统指令。
 
+## 还想让 AI 看见手机：Veglia
+
+伸手只管伸手，它不知道对方屏幕上是什么。想让你家 AI 敲一下手机、看一眼截图，可以再搭一个 Veglia：
+
+- 我们在用的改版：[Veglia-fork](https://github.com/freya6301-del/Veglia-fork)
+- 原版，作者 Evelyn & River：[veglia](https://github.com/sebastianevan200-stack/veglia)
+
+两个项目各跑各的，不装 Veglia 也能伸手，现在还没有接在一起。它能看到整个屏幕，只装在本人点过头的手机上。
+
 ## 许可
 
 MIT，见 `LICENSE`。
