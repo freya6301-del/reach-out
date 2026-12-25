@@ -136,7 +136,7 @@
   function create(host) {
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML =
-      '<style>canvas,#m,#hit{position:absolute;top:0;left:0;pointer-events:none}canvas{width:100%;height:100%}#m{opacity:0;max-width:60vw;overflow-wrap:anywhere;background:#fffE;color:#34313b;padding:7px 12px;font:15px/1.45 serif;border-radius:16px;transition:opacity .2s}#hit{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;clip-path:circle(50%);border-radius:50%}</style><canvas></canvas><div id="m"></div><div id="hit"></div>';
+      '<style>canvas,#m,#hit{position:absolute;top:0;left:0;pointer-events:none}canvas{width:100%;height:100%}#m{opacity:0;box-sizing:border-box;max-width:min(180px,60vw);overflow-wrap:anywhere;background:#fffE;color:#34313b;padding:7px 12px;font:15px/1.45 serif;border-radius:16px;transition:opacity .2s}#hit{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;clip-path:circle(50%);border-radius:50%}</style><canvas></canvas><div id="m"></div><div id="hit"></div>';
     const cv = shadow.querySelector('canvas'),
       M = shadow.querySelector('#m'),
       hit = shadow.querySelector('#hit');
@@ -294,19 +294,70 @@
       pf = null,
       sp = 0,
       L = [0, 1, 2, 3].map((i) => ({ x: 0, y: 0, vx: 0, vy: 0, a: i * 1.571 + 0.4 })); // 四小团跟在指头后头，各慢各的，揉起来才像一团软的
-    const follow = () => {
-      const a = M.offsetWidth,
-        b = M.offsetHeight,
-        t = back(tip.x, tip.y),
-        q = paw() || cute() ? R * 1.65 : R;
-      let x = side === 1 ? t.x - q - a - 10 : side === 2 ? t.x + q + 10 : t.x - a / 2,
-        y = side === 3 ? t.y + q + 14 : side === 4 ? t.y - q - b - 14 : t.y - R * 0.6 - b;
-      if (side < 3 && (x < 10 || x + a > w - 10)) {
-        x = t.x - a / 2;
-        y = t.y - q - b - 26;
+    // The centre and the caption always live in screen coordinates. Changing
+    // window mode only changes the clip, never the anchor or the caption side.
+    let caption=null, fastUntil=0, captionMoving=false;
+    const limit=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+    function dockRect(){
+      const mid=back(lw-96,Y);
+      const sizeX=Math.min(w,222),sizeY=Math.min(h,222);
+      const l=side===2?0:side===1?w-sizeX:limit(Math.round(mid.x-sizeX/2),0,w-sizeX);
+      const t=side===3?0:side===4?h-sizeY:limit(Math.round(mid.y-sizeY/2),0,h-sizeY);
+      return [l,t,l+sizeX,t+sizeY];
+    }
+    function redock(point=back(tip.x,tip.y)){
+      const top=Math.max(0,topInset-36);
+      const dist=[w-point.x,point.x,point.y-top,h-point.y];
+      const nextSide=1+dist.indexOf(Math.min(...dist));
+      if(nextSide!==side){
+        const nodes=[tip,...L,...drops];
+        // Transform points and velocity endpoints before switching the basis.
+        const prev=nodes.map(o=>[back(o.x,o.y),back(o.x+o.vx,o.y+o.vy)]);
+        side=nextSide;local();
+        nodes.forEach((o,i)=>{
+          const [a,b]=prev[i],p=turn(a.x,a.y),q=turn(b.x,b.y);
+          o.x=p.x;o.y=p.y;o.vx=q.x-p.x;o.vy=q.y-p.y;
+        });
       }
-      M.style.transform = `translate(${Math.max(10, Math.min(w - a - 10, x))}px,${Math.max(10, Math.min(h - b - 10, y))}px)`;
-    };
+      Y=limit(turn(point.x,point.y).y,side<3?Math.max(96,topInset+50):96,lh-96);
+      priorSide=SIDE[side];
+      fastUntil=performance.now()+1000;
+    }
+    function follow(now){
+      if(!caption)return;
+      if(M.style.opacity==='0'&&now>caption.until+380){caption=null;captionMoving=false;return}
+      const a=caption.width,b=caption.height,p=back(tip.x,tip.y);
+      const pad=(cute()||paw()?1.6:1)*Math.max(26,R)+10;
+      const hi=Math.max(8,topInset-28),bottom=h-10;
+      if(caption.above===null)caption.above=p.y-pad-b>=hi;
+      let x=limit(p.x-a/2,6,w-a-6);
+      let y=limit(caption.above?p.y-pad-b:p.y+pad,hi,bottom-b);
+      // Account for dock margins before shrinking, even when still expanded.
+      if(S!=='hold'&&S!=='fling'&&S!=='melt'&&S!=='pose'){
+        const box=dockRect();
+        const dock=back(lw-90,Y);
+        if(Math.hypot(p.x-dock.x,p.y-dock.y)<56){
+          x=limit(x,box[0]+4,box[2]-a-4);
+          y=limit(y,box[1]+4,box[3]-b-4);
+        }
+      }
+      if(caption.x===null){caption.x=x;caption.y=y}
+      const ease=1-Math.exp(-limit(now-caption.last,0,64)/65);
+      caption.x+=(x-caption.x)*ease;
+      caption.y+=(y-caption.y)*ease;
+      // On fast throws, do not let the caption trail through the hand.
+      const clearance=Math.min(36,pad-5);
+      if(caption.above)caption.y=Math.min(caption.y,Math.max(hi,p.y-clearance-b));
+      else caption.y=Math.max(caption.y,Math.min(bottom-b,p.y+clearance));
+      caption.last=now;
+      captionMoving=Math.abs(x-caption.x)+Math.abs(y-caption.y)>1.3;
+      M.style.transform='translate3d('+caption.x+'px,'+caption.y+'px,0)';
+    }
+    function coast(now){
+      return S==='wait'&&t0>2&&now>=fastUntil&&!captionMoving&&
+        Math.hypot(tip.vx,tip.vy)<9&&Math.abs(vr)<6&&Math.abs(vw)<.15&&
+        Math.abs(tip.x-(lw-90))<5&&sp<20&&shock<=0;
+    }
     let live = true,
       lastN = 0,
       idle = 0,
@@ -571,6 +622,9 @@
         c = 1.1;
         r = 28;
         if (fly <= 0 || Math.hypot(tip.vx, tip.vy) < 110) {
+          redock();
+          tx = tip.x;
+          ty = tip.y;
           S = 'wait';
           t0 = 2.4;
         }
@@ -871,6 +925,10 @@
       clearTimeout(mt);
       M.textContent = Array.from(String(x)).slice(0, 40).join('');
       M.style.opacity = '1';
+      const born = performance.now();
+      caption = { width: M.offsetWidth, height: M.offsetHeight, above: null,
+        x: null, y: null, last: born, until: born + ms };
+      follow(born);
       mt = setTimeout(() => (M.style.opacity = '0'), ms);
     }
     const form = document.createElement('form');
@@ -1041,7 +1099,7 @@
         return;
       }
       raf = requestAnimationFrame(run);
-      const gap = S === 'wait' && t0 > 2 ? 78 : (S === 'hold' || S === 'fling') ? 15 : 31;
+      const gap = coast(now) ? 78 : 0;
       if (now - last < gap) return;
       const d = Math.min(0.1, (now - last) / 1000 || 0.016);
       last = now;
@@ -1052,7 +1110,7 @@
         return;
       }
       draw(now);
-      follow();
+      follow(now);
       const p = back(tip.x, tip.y),
         radius = owner !== null ? 130 : Math.min(44, Math.max(24, R * (cute() ? 1.3 : 1) + (paw() ? 13 : 3)));
       talk.hidden = !cfg.api || !form.hidden || !['wait', 'cling', 'hold'].includes(S);
@@ -1140,6 +1198,7 @@
       P2 = null;
       pz = 1;
       if (S !== 'hold') return;
+      fastUntil = performance.now() + 1000;
       if (knock(e)) {
         clearTimeout(upT);
         upT = 0;
@@ -1159,6 +1218,7 @@
       endAt = performance.now() + 75000;
       fire('up');
       if (flew) S = 'fling';
+      else redock({ x: e.clientX, y: e.clientY });
       late();
     });
     for (const event of ['pointercancel', 'lostpointercapture'])
@@ -1170,6 +1230,7 @@
         pz = 1;
         tapAt = -Infinity;
         if (S === 'hold') {
+          redock();
           S = 'wait';
           t0 = 2.4;
           idle = 0;
