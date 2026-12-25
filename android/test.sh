@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-javac -encoding UTF-8 -d "$work" silver/src/{Gestures,DropMath}.java tests/*.java
-for t in TestGestures TestEdges;do
-  java -ea -cp "$work" "org.example.reachout.silver.$t"
-done
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+javac --release 8 -encoding UTF-8 -d "$t" src/{Endpoint,HandPolicy,HandForeground,HandImeTail}.java tests/TestPolicy.java
+java -ea -cp "$t" org.example.reachout.TestPolicy
+if command -v node >/dev/null; then node --check assets/hand.js; fi
