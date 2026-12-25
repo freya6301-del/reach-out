@@ -196,8 +196,17 @@ public final class SilverService extends Service {
         @Override protected void onDraw(Canvas c){
             draws++;
             if(active!=this)return;
+            // FrameLayout draws its children after onDraw on the same canvas.
+            int checkpoint=c.save();
+            try { drawDrop(c); }
+            finally { c.restoreToCount(checkpoint); }
+        }
+        private void drawDrop(Canvas c){
             float t=(SystemClock.uptimeMillis()-start)/1000f;
-            c.translate(s*.5f,s*.5f);c.scale(s*.44f,s*.44f);
+            if(melting||surface==null){
+                c.translate(s*.5f,s*.5f);
+                c.scale(s*.44f,s*.44f);
+            }
             if(melting){
                 float f=Math.min(1,t/.42f);
                 for(int k=0;k<6;k++){double a=k*Math.PI/3;
@@ -216,7 +225,7 @@ public final class SilverService extends Service {
             float progress=1;
             if(!entered){
                 float k=Math.min(1,t/.24f);float a=.12f+.88f*(1-(1-k)*(1-k)*(1-k));
-                progress=a;c.scale(a,a);entered=k>=1;
+                progress=a;if(surface==null)c.scale(a,a);entered=k>=1;
             }
             if(surface!=null)surface.drawShape(progress,squash,held,heat);
             else {

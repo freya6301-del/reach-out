@@ -97,8 +97,15 @@ public final class MainActivity extends Activity {
         try{service.send(m);}catch(android.os.RemoteException e){state.setText("试验服务断开");}
     }
     void show(int side){
-        if(!hasWindowFocus()||isInMultiWindowMode()||isInPictureInPictureMode()||prior==null||
-           prior.isVisible(WindowInsets.Type.ime())||!prior.isVisible(WindowInsets.Type.statusBars()))return;
+        String reason=null;
+        if(!hasWindowFocus())reason="试验桌未获得焦点，请回到本页再试";
+        else if(isInMultiWindowMode())reason="分屏中，请恢复单窗口";
+        else if(isInPictureInPictureMode())reason="画中画中，请先退出画中画";
+        else if(prior==null)reason="还没读到屏幕边界，请稍后再点";
+        else if(prior.isVisible(WindowInsets.Type.ime()))reason="键盘展开，请先收起";
+        else if(!prior.isVisible(WindowInsets.Type.statusBars()))reason="全屏中，请先显示状态栏";
+        if(reason!=null){state.setText(reason);return;}
+        state.setText("正在请求小窗…");
         signal(10,side);
     }
     @Override protected void onStart(){
