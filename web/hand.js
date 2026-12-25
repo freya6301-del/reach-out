@@ -41,7 +41,9 @@
     return current;
   }
   /* 一条动作：{n, do, say, at, as, then, body, diy}，字段见 README */
+  let blockUntil=0;
   function receive(c) {
+    if(Date.now()<blockUntil)return;
     if (!c || !Number.isSafeInteger(c.n) || c.n <= lastN || !MOVES.includes(c.do)) return;
     lastN = c.n;
     if (!on_ || blocked()) {
@@ -144,7 +146,7 @@
     if (!gl) throw Error('WebGL');
     const controller = new AbortController(),
       signal = controller.signal;
-    const on = (el, type, fn) => el.addEventListener(type, fn, { signal });
+    const on = (el,type,fn,capture=false)=>el.addEventListener(type,fn,{signal,capture});
     let w,
       h,
       q,
@@ -920,110 +922,264 @@
     const pixels = new Float32Array(40);
     const post = (end, b) =>
       closed || !cfg.api ? Promise.resolve() : call('/touch', { held: 0, rub: 0, far: 0, grabs: 0, ...b, end });
-    function word(x, ms = 3200) {
-      if (closed) return;
-      clearTimeout(mt);
-      M.textContent = Array.from(String(x)).slice(0, 40).join('');
-      M.style.opacity = '1';
-      const born = performance.now();
-      caption = { width: M.offsetWidth, height: M.offsetHeight, above: null,
-        x: null, y: null, last: born, until: born + ms };
-      follow(born);
-      mt = setTimeout(() => (M.style.opacity = '0'), ms);
+    const spring=(period,ratio)=>{const omega=2*Math.PI/period;return [omega*omega,2*ratio*omega]};
+const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+// Glass controls live inside the existing shadow tree. No screen-sized input layer.
+const el=(tag,cls,parent=shadow)=>{
+  const node=document.createElement(tag);node.className=cls;parent.append(node);return node;
+};
+const glass=el('div','glass'),css=el('style','glass-style');
+css.textContent=`
+.glass{position:absolute;inset:0;pointer-events:none;--tint:#cdddeb;--ink:#15202d;font:14px/1.4 system-ui;color:var(--ink)}
+.glass *{box-sizing:border-box}
+.glass button,.glass input{font:inherit;color:inherit;border:0;padding:0;outline:none;background:none;-webkit-tap-highlight-color:transparent}
+.glass button{position:relative;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;flex:none;cursor:pointer;touch-action:manipulation}
+.glass button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.glass .pearl,.glass .pane,#m>span{
+ background:radial-gradient(ellipse at 24% 8%,#fffc,transparent 24%),linear-gradient(155deg,#ffffff54,transparent 48%,#233b5c1a 70%,#ffffff61),color-mix(in srgb,var(--tint) 78%,transparent);
+ backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
+ box-shadow:inset 0 1px 2px #ffffffe6,inset 0 -1px 3px #13335a40,0 4px 13px #11243b2b;
+}
+.glass .pearl{position:absolute;left:0;top:0;margin:-23px;touch-action:none;will-change:transform}
+.pearl svg,.sendDrop svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.glass .pearl:active{filter:brightness(1.1)}
+.glass .line{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.glass .hint{position:absolute;top:0;left:0;pointer-events:none;padding:5px 10px;font:12px system-ui;white-space:nowrap;border-radius:18px;opacity:0;color:white;background:#1d2b3dd9;transition:opacity .13s}
+.glass form{display:flex;align-items:center;position:absolute;height:56px;left:0;top:0;padding:0 7px 0 21px;border-radius:36px 31px 36px 30px;overflow:hidden;transform-origin:center;pointer-events:none;will-change:transform}
+.glass form input{min-width:0;flex:1;height:48px;font-size:16px;caret-color:currentColor;user-select:text;-webkit-user-select:text}
+.glass form input::placeholder{color:currentColor;opacity:.65}
+.glass form .sendDrop{width:36px;height:36px;margin:0 3px;background:linear-gradient(135deg,#ffffffbd,#ffffff21);border-radius:50% 50% 53% 20%;box-shadow:inset 0 1px 2px #fff9,0 2px 6px #243c5a24;transform:rotate(135deg)}
+.sendDrop svg{transform:rotate(-135deg);width:19px}
+.glass form button:disabled{opacity:.48}
+.glass .skins{position:absolute;left:0;top:0;display:flex;gap:6px;align-items:center;height:66px;overflow-x:auto;scrollbar-width:none;border-radius:36px;padding:5px 10px;touch-action:pan-x;overscroll-behavior:contain;pointer-events:none}
+.glass .skins button{touch-action:pan-x;width:44px;height:48px}
+.glass .skins button[aria-pressed=true]:after{content:"";position:absolute;bottom:-3px;width:4px;height:4px;border-radius:50%;background:currentColor}
+.glass .chip{display:block;width:38px;height:38px;filter:drop-shadow(0 2px 2px #12213333)}
+.glass .chip svg{width:100%;height:100%}
+.glass .error{position:absolute;font:13px system-ui;color:white;background:#512534ed;padding:5px 12px;border-radius:14px;opacity:0}
+#m{padding:0;background:none;opacity:1;transition:none;max-width:min(190px,66vw);color:var(--ink)}
+#m>span{padding:9px 15px;border-radius:25px 24px 23px 17px;display:block;white-space:pre-wrap;overflow-wrap:anywhere;transform-origin:50% 90%}
+`;
+const icons=[
+ '<path d="M20.5 11a8.4 8.4 0 0 1-8.5 8.3 10 10 0 0 1-3.5-.7L4 20l1.2-4.3A8.5 8.5 0 1 1 20.5 11Z"/><path d="M8.5 10h7M8.5 13h4"/>',
+ '<path d="M8.7 3.5a3.3 3.3 0 0 0 6.6 0l6 3.2-2.1 4.5-2.1-1v10.1H6.9V10.2l-2.1 1-2.1-4.5z"/>',
+ '<path d="M4 11h11a5 5 0 1 1 0 10h-3M10 5l-6 6 6 6"/>'
+];
+const title=['说话','换一身','回去吧'],svg=x=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+x+'</svg>';
+const film=el('div','lines',glass);
+film.innerHTML='<svg class="line"><path/><path/><path/></svg>';
+const ties=[...film.querySelectorAll('path')];
+const hint=el('div','hint',glass),error=el('div','error',glass);
+error.setAttribute('role','status');
+const form=el('form','pane',glass);
+form.innerHTML='<input maxlength="500" aria-label="输入消息" placeholder="输入消息" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="水滴发送" class="sendDrop">'+svg('<path d="M12 20V4m-6 6 6-6 6 6"/>')+'</button>';
+const input=form.firstChild,submit=form.lastChild,tray=el('div','pane skins',glass);
+input.placeholder=cfg.api?'发给'+cfg.name:'本地试玩，不会发送';
+const bubble=el('span','',M);
+const theme=['#cdd8e5','#f4e3e5','#152130','#f1ede8','#c9e6ef','#ffc365','#eee9e4','#e0eefa','#e1ecfa','#cec7ed','#ffdf7e'];
+function paintMaterial(){
+  const tint=skin===11&&/^#[a-f0-9]{6}$/i.test(dy.col)?dy.col:theme[skin]||theme[0];
+  const rgb=parseInt(tint.slice(1),16),dark=((rgb>>16)*.3+((rgb>>8)&255)*.59+(rgb&255)*.11)<145;
+  for(const node of [glass,M]){
+    node.style.setProperty('--tint',tint);node.style.setProperty('--ink',dark?'#ffffff':'#132032');
+  }
+}
+const value=()=>({x:0,v:0});
+const flower=value(),sheet=value(),rack=value(),pop=value(),sink=value();
+let mode='',lastUI=0,hideAt=0,quietTimer,capTimer,fadeTimer,tipTimer,submitTime=0;
+let editorX=0,editorY=0,editorWidth=0,hotLabel=-1;
+function pullAxis(a,target,d,period=.45,ratio=.8){
+  const [k,c]=spring(period,ratio);
+  let left=d;
+  while(left>0){const step=Math.min(left,1/240);a.v+=((target-a.x)*k-a.v*c)*step;a.x+=a.v*step;left-=step;}
+  if(Math.abs(a.x-target)<.001&&Math.abs(a.v)<.01){a.x=target;a.v=0}
+}
+function captionWord(x,ms=3200){
+  if(closed)return;
+  clearTimeout(mt);clearTimeout(capTimer);
+  bubble.textContent=Array.from(String(x)).slice(0,40).join('');
+  const born=performance.now();
+  if(!caption||pop.x<.1){pop.x=.02;pop.v=0}
+  else{pop.x=.82;pop.v=1}
+  M.style.opacity='1';
+  caption={width:M.offsetWidth,height:M.offsetHeight,above:null,x:null,y:null,last:born,until:born+ms};
+  follow(born);fastUntil=Math.max(fastUntil,born+500);
+  mt=setTimeout(()=>{if(caption)caption.until=performance.now();fastUntil=performance.now()+600},ms);
+}
+function bump(){
+  clearTimeout(quietTimer);
+  if(mode==='menu'||mode==='skins')quietTimer=setTimeout(()=>change(''),5000);
+}
+function positionInput(){
+  const vv=window.visualViewport,bottom=Math.min(innerHeight,(vv?.height||innerHeight)+(vv?.offsetTop||0));
+  editorWidth=Math.max(200,Math.min(450,innerWidth-28));
+  editorX=(innerWidth-editorWidth)/2;editorY=Math.max(6,bottom-74);
+  form.style.width=editorWidth+'px';tray.style.width=editorWidth+'px';
+  error.style.left=(editorX+8)+'px';error.style.top=Math.max(0,editorY-37)+'px';
+}
+function change(next){
+  if(closed)return;
+  if(mode==='edit'&&next!=='edit')input.blur();
+  mode=next;host.dataset.panel=next;hint.style.opacity='0';hotLabel=-1;
+  error.style.opacity='0';positionInput();bump();
+  fastUntil=performance.now()+950;
+  endAt=performance.now()+75000;
+  if(next==='edit'){form.inert=false;input.focus({preventScroll:true});}
+  if(next==='skins')loadSkins();
+}
+function label(text,x,y){
+  clearTimeout(tipTimer);hint.textContent=text;
+  hint.style.transform='translate('+limit(x-hint.offsetWidth/2,5,w-hint.offsetWidth-5)+'px,'+Math.max(4,y-57)+'px)';
+  hint.style.opacity=1;tipTimer=setTimeout(()=>{hint.style.opacity=0},1000);
+}
+const beads=title.map((text,i)=>{
+  const b=el('button','pearl',glass);b.type='button';b.setAttribute('aria-label',text);b.innerHTML=svg(icons[i]);
+  on(b,'pointerdown',e=>{e.stopPropagation();bump();hotLabel=i;const rect=b.getBoundingClientRect();label(text,rect.x+23,rect.y+23)});
+  on(b,'click',e=>{
+    e.stopPropagation();if(mode!=='menu')return;
+    if(i===0)change('edit');
+    if(i===1)change('skins');
+    if(i===2){
+      clearTimeout(upT);upT=0;zero();banked=true;
+      blockUntil=Date.now()+60000;
+      post('busy').catch(()=>{});dispose()
     }
-    const form = document.createElement('form');
-    form.hidden = true;
-    form.innerHTML =
-      '<input maxlength="500" autocomplete="off" enterkeyhint="send" ><button type="submit">发送</button><button type="button" aria-label="收起输入框">×</button>';
-    const talk = document.createElement('button');
-    talk.type = 'button';
-    talk.textContent = '···';
-    talk.setAttribute('aria-label', '说话');
-    const style = document.createElement('style');
-    style.textContent =
-      'form,button,input{font:15px system-ui;box-sizing:border-box;border:0;color:#20272e;background:#fff;touch-action:manipulation}button{min-height:40px;padding:0 12px;border-radius:24px}button:disabled{opacity:.4}form:not([hidden]){display:flex;align-items:center;position:absolute;left:5%;width:90%;pointer-events:auto;border-radius:25px;padding:4px;box-shadow:0 4px 24px #2342}input{flex:1;min-width:0;padding:6px 10px;outline:none;background:none}form button[type=submit]{background:#3c5063;color:white}#m{white-space:pre-wrap;overflow-wrap:anywhere}';
-    shadow.append(style, form, talk);
-    const input = form.querySelector('input'),
-      submit = form.querySelector('button');
-    input.placeholder = '发给' + cfg.name;
-    input.setAttribute('aria-label', input.placeholder);
-    talk.style.cssText = 'position:absolute;pointer-events:auto;box-shadow:0 3px 15px #14253824;font-weight:bold';
-    talk.hidden = true;
-    let until = 0,
-      queue = [],
-      speaking = 0,
-      nonce = '',
-      sentText = '',
-      sending = false;
-    const seen = new Set();
-    function showReply() {
-      if (speaking || !queue.length || closed) return;
-      const line = queue.shift(),
-        ms = Math.min(6500, 1800 + line.length * 110);
-      word(line, ms);
-      speaking = setTimeout(() => {
-        speaking = 0;
-        showReply();
-      }, ms + 210);
-    }
-    function reply(m) {
-      if (!until || Date.now() > until || closed || blocked()) return;
-      if (!m || typeof m.text !== 'string' || !m.text.trim() || /^\s*[（(]?\s*OS(?:\s*[:：]|\b)/i.test(m.text)) return;
-      if (m.mid == null || seen.has(m.mid)) return;
-      seen.add(m.mid);
-      const chars = Array.from(m.text);
-      for (let i = 0; i < chars.length && queue.length < 24; i += 40) queue.push(chars.slice(i, i + 40).join(''));
-      showReply();
-    }
-    function positionInput() {
-      const vv = window.visualViewport;
-      form.style.top = Math.max(0, Math.min(innerHeight, (vv?.height || innerHeight) + (vv?.offsetTop || 0)) - 78) + 'px';
-    }
-    function collapse() {
-      input.blur();
-      form.hidden = true;
-    }
-    on(talk, 'click', (e) => {
-      e.stopPropagation();
-      form.hidden = false;
-      talk.hidden = true;
-      positionInput();
-      input.focus();
-    });
-    on(form.lastChild, 'click', collapse);
-    on(form, 'keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Escape') collapse();
-    });
-    if (window.visualViewport) on(window.visualViewport, 'resize', positionInput);
-    on(form, 'submit', async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const text = input.value.trim();
-      if (!text || sending) return;
-      if (!nonce || text !== sentText) {
-        sentText = text;
-        nonce = 'hand-' + crypto.randomUUID();
-      }
-      sending = submit.disabled = true;
-      const before = until;
-      until = Date.now() + 180000;
-      endAt = performance.now() + 180000;
-      idle = 0;
-      try {
-        await call('/send', { text, nonce });
-        if (input.value.trim() === text) {
-          input.value = '';
-          collapse();
-        }
-        nonce = '';
-      } catch (_) {
-        until = before;
-        word('未确认发送，点发送重试');
-      } finally {
-        sending = submit.disabled = false;
-      }
-    });
+  });
+  return b;
+});
+let custom=[];
+function icon(k,item){
+  const base=theme[k]||item?.col||theme[0],tone=/^#[a-f0-9]{6}$/i.test(base)?base:theme[0];
+  let shape='<circle cx="20" cy="20" r="17"/>';
+  if(k===3||k===6)shape='<ellipse cx="20" cy="25" rx="12" ry="10"/>'+[6,15,25,34].map((x,n)=>'<ellipse cx="'+x+'" cy="'+(n===0||n===3?16:10)+'" rx="4" ry="6"/>').join('');
+  if(k===8||item?.shape===4)shape='<path d="M10 33a9 9 0 0 1-2-18 13 13 0 0 1 25 2 8 8 0 0 1-2 16Z"/>';
+  if(k===9||item?.shape===5)shape='<path d="M5 33V18a15 15 0 0 1 30 0v15q-4 6-8 0-7 6-14 0-4 6-8 0Z"/>';
+  if(k===10||item?.shape===6)shape='<path d="m20 2 6 11 12 3-9 9 2 12-11-5-11 5 2-12-9-9 12-3Z"/>';
+  if(item?.shape===3)shape='<path d="M20 36 5 21C-3 8 12 0 20 11 28 0 43 8 35 21Z"/>';
+  if(item?.shape===1||item?.shape===2)shape+='<ellipse cx="12" cy="9" rx="4" ry="8"/><ellipse cx="28" cy="9" rx="4" ry="8"/>';
+  const face=k>=8?'<g fill="#28314b"><circle cx="14" cy="21" r="1.6"/><circle cx="26" cy="21" r="1.6"/><path fill="none" stroke="#28314b" d="M18 25q2 3 4 0"/></g>':'';
+  const id='shine'+k+(item?custom.indexOf(item):'');
+  return '<svg viewBox="0 0 40 40"><defs><radialGradient id="'+id+'" cx=".34" cy=".25" r=".86"><stop stop-color="#fff"/><stop offset=".43" stop-color="'+tone+'"/><stop offset=".62" stop-color="'+(k===0?'#8295aa':tone)+'"/><stop offset=".77" stop-color="'+(k===0?'#fff':tone)+'"/><stop offset="1" stop-color="#293a53" stop-opacity=".48"/></radialGradient></defs><g fill="url(#'+id+')" stroke="#fff" stroke-width=".6">'+shape+'</g>'+face+'</svg>';
+}
+function populate(){
+  tray.replaceChildren();
+  [...SKIN.slice(0,11),...custom.map(d=>d.name)].forEach((name,i)=>{
+    const item=i<11?null:custom[i-11],k=item?11:i;
+    const b=el('button','',tray);b.type='button';b.setAttribute('aria-label',name);
+    b.setAttribute('aria-pressed',String(skin===k&&(!item||dy.name===name)));
+    el('span','chip',b).innerHTML=icon(k,item);
+    on(b,'pointerdown',e=>{const a=b.getBoundingClientRect();bump();label(name,a.x+22,a.y+12)});
+    on(b,'click',()=>{
+      if(item)dy=item;
+      skin=k;paintMaterial();shock=.42;vw+=3;change('');
+      cv.animate([{opacity:.64,filter:'blur(2px)'},{opacity:1,filter:'none'}],{duration:220,easing:'ease-out'});
+    })
+  });
+}
+async function loadSkins(){
+  populate();
+  try{
+    if(!cfg.api)return;const {list}=await call('/diy');
+    if(!Array.isArray(list)||closed)return;
+    custom=list.filter(d=>d&&typeof d.name==='string'&&Number.isInteger(d.shape)&&d.shape>=0&&d.shape<=6&&/^#[a-f0-9]{6}$/i.test(d.col)).slice(0,8);
+    if(mode==='skins'&&custom.length)populate();
+  }catch(_){}
+}
+on(tray,'scroll',bump);
+on(document,'pointerdown',e=>{
+  if(!mode||sending)return;
+  const path=e.composedPath();
+  if(path.includes(form)||path.includes(tray)||beads.some(b=>path.includes(b)))return;
+  change('');
+},true);
+on(document,'keydown',e=>{if(e.key==='Escape'&&mode)change('')});
+on(form,'keydown',e=>{e.stopPropagation();if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape')change('')});
+if(window.visualViewport)for(const type of ['resize','scroll'])on(window.visualViewport,type,positionInput);
+let until=0,queue=[],speaking=0,nonce='',sentText='',sending=false;
+const seen=new Set();
+function showReply(){
+  if(speaking||!queue.length||closed||sending)return;
+  const line=queue.shift(),ms=Math.min(6500,1800+line.length*110);
+  captionWord(line,ms);speaking=setTimeout(()=>{speaking=0;showReply()},ms+410);
+}
+function reply(m){
+  if(!until||Date.now()>until||closed||blocked()||!m||typeof m.text!=='string'||!m.text.trim()||/^\s*[（(]?\s*OS(?:\s*[:：]|\b)/i.test(m.text))return;
+  if(m.mid==null||seen.has(m.mid))return;
+  seen.add(m.mid);const chars=Array.from(m.text);
+  for(let i=0;i<chars.length&&queue.length<24;i+=40)queue.push(chars.slice(i,i+40).join(''));
+  showReply();
+}
+on(form,'submit',async e=>{
+  e.preventDefault();e.stopPropagation();
+  const text=input.value.trim();
+  if(!text||sending||closed||mode!=='edit')return;
+  if(!nonce||text!==sentText){sentText=text;nonce='hand-'+randomId()}
+  sending=submit.disabled=input.readOnly=true;error.style.opacity='0';
+  const before=until;until=Date.now()+180000;submitTime=performance.now();
+  try{
+    if(cfg.api)await call('/send',{text,nonce});
+    else queue.push('本地试玩 · 消息没有发送');
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,370-performance.now()+submitTime)));
+    if(closed)return;
+    input.value='';nonce='';change('');
+  }catch(err){
+    until=before;if(closed)return;
+    if(mode!=='edit')return;
+    error.textContent='未确认发送 · 原文保留，点水滴重试';error.style.opacity=1;
+    fadeTimer=setTimeout(()=>{error.style.opacity=0},4000);
+  }finally{
+    sending=submit.disabled=input.readOnly=false;
+    fastUntil=performance.now()+780;
+    if(!closed)setTimeout(showReply,460);
+  }
+});
+positionInput();paintMaterial();
+
+function controls(now,dt){
+  const amount=Math.min(.05,dt||.016);
+  pullAxis(flower,mode==='menu'?1:0,amount,mode==='menu'?.9:.45,mode==='menu'?1:.8);
+  pullAxis(sheet,mode==='edit'&&flower.x<.45?1:0,amount,.45,.86);
+  pullAxis(rack,mode==='skins'&&flower.x<.55?1:0,amount);
+  pullAxis(pop,caption&&now<caption.until?1:0,amount,.45,.8);
+  pullAxis(sink,sending?1:0,amount,.45,.86);
+  const p=back(tip.x,tip.y),open=limit(flower.x,0,1);
+  const facing=Math.atan2(h/2-p.y,w/2-p.x);
+  const distance=Math.max(66,Math.min(94,w*.23));
+  for(let i=0;i<3;i++){
+    const b=beads[i],f=limit((open-i*.055)/(1-i*.055),0,1);
+    const a=facing+(i-1)*.86-Math.PI*(1-f);
+    const x=limit(p.x+distance*f*Math.cos(a),27,w-27),y=limit(p.y+distance*f*Math.sin(a),topInset,h-40);
+    b.style.transform='translate('+x+'px,'+y+'px) scale('+Math.max(.001,f)+')';
+    b.style.opacity=String(Math.min(1,f*3));b.style.pointerEvents=mode==='menu'&&f>.65?'auto':'none';
+    b.tabIndex=mode==='menu'?0:-1;
+    const dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy)||1;
+    const nx=-dy/d,ny=dx/d,thickness=Math.max(0,1-f/.86);
+    const X=(x+p.x)/2,Y=(y+p.y)/2;
+    const q=17*thickness,k=12*f;
+    ties[i].setAttribute('d',thickness&&f>0?'M'+(p.x+nx*q)+' '+(p.y+ny*q)+' Q'+(X-nx*k)+' '+(Y-ny*k)+' '+(x+nx*q)+' '+(y+ny*q)+' L'+(x-nx*q)+' '+(y-ny*q)+' Q'+(X+nx*k)+' '+(Y+ny*k)+' '+(p.x-nx*q)+' '+(p.y-ny*q)+'Z':'');
+    ties[i].style.fill='var(--tint)';ties[i].style.opacity=String(thickness*.9);
+  }
+  const f=limit(sheet.x,0,1),row=limit(rack.x,0,1);
+  cv.style.opacity=String(1-limit(f*1.85,0,1));
+  hit.style.pointerEvents=mode==='edit'||mode==='skins'?'none':hit.style.pointerEvents;
+  const dx=editorX+editorWidth/2-p.x,dy=editorY+28-p.y;
+  form.style.transform='translate('+(p.x+dx*f-editorWidth/2)+'px,'+(p.y+dy*f-28)+'px) scale('+
+    (.12+.88*f)+','+(.54+.46*f)+')';
+  form.style.opacity=String(limit(f*3.1,0,1));form.style.pointerEvents=mode==='edit'?'auto':'none';
+  form.inert=mode!=='edit';
+  input.style.opacity=String(limit((f-.47)*2,0,1)*(1-limit(sink.x,0,1)));
+  input.style.transform='translateY('+(sink.x*8)+'px) scale('+(1-.60*sink.x)+')';
+  const above=p.y>h/2,ty=limit(p.y+(above?-117:53),topInset,h-106);
+  tray.style.transform='translate('+((p.x-editorWidth/2)*(1-row)+editorX*row)+'px,'+((p.y-33)*(1-row)+ty*row)+'px) scale('+
+    (.1+row*.9)+','+(.5+row*.5)+')';
+  tray.style.opacity=String(row);tray.style.pointerEvents=mode==='skins'?'auto':'none';tray.inert=mode!=='skins';
+  const growth=Math.max(.002,pop.x);
+  bubble.style.opacity=String(Math.min(1,growth*2)*(1-f));
+  bubble.style.transform='scale('+growth+','+Math.sqrt(growth)+')';
+  if(caption&&now>=caption.until&&growth<.02)M.style.opacity='0';
+}
+
+const word=captionWord;
     function command(c) {
       clearTimeout(wt);
       if (c.do === '来') {
@@ -1039,7 +1195,7 @@
         dispose();
         return;
       }
-      obey(c);
+      obey(c);paintMaterial();
       endAt = performance.now() + 75000;
     }
     function dispose() {
@@ -1050,7 +1206,7 @@
         post('up', b).catch(() => {});
       }
       closed = true;
-      controller.abort();
+      controller.abort();input.blur();[quietTimer,capTimer,fadeTimer,tipTimer].forEach(clearTimeout);
       cancelAnimationFrame(raf);
       clearTimeout(upT);
       clearTimeout(mt);
@@ -1093,13 +1249,13 @@
           return;
         }
       }
-      if (!form.hidden) endAt = Math.max(endAt, now + 10000);
+      if(mode||speaking||sending) endAt = Math.max(endAt, now + 10000);
       if (now > endAt && S !== 'hold') {
         dispose();
         return;
       }
       raf = requestAnimationFrame(run);
-      const gap = coast(now) ? 78 : 0;
+      const gap = !mode&&!sending&&coast(now) ? 78 : 0;
       if (now - last < gap) return;
       const d = Math.min(0.1, (now - last) / 1000 || 0.016);
       last = now;
@@ -1113,12 +1269,7 @@
       follow(now);
       const p = back(tip.x, tip.y),
         radius = owner !== null ? 130 : Math.min(44, Math.max(24, R * (cute() ? 1.3 : 1) + (paw() ? 13 : 3)));
-      talk.hidden = !cfg.api || !form.hidden || !['wait', 'cling', 'hold'].includes(S);
-      if (!talk.hidden) {
-        const tx = Math.min(w - 77, Math.max(32, p.x - 20)),
-          ty = p.y > h - 160 ? p.y - radius - 52 : p.y + radius + 9;
-        talk.style.transform = 'translate(' + tx + 'px,' + ty + 'px)';
-      }
+      controls(now,d);
       hit.style.cssText =
         'width:' +
         2 * radius +
@@ -1129,12 +1280,12 @@
         'px,' +
         (p.y - radius) +
         'px);pointer-events:' +
-        (owner !== null ||
+        (mode!=='skins'&&mode!=='edit'&&(owner !== null ||
         (['in', 'wait', 'cling', 'sulk', 'fling'].includes(S) &&
           p.x - radius >= 30 &&
           p.x + radius <= w - 30 &&
           p.y - radius >= topInset &&
-          p.y + radius <= h - 36)
+          p.y + radius <= h - 36))
           ? 'auto'
           : 'none');
     }
@@ -1199,17 +1350,7 @@
       pz = 1;
       if (S !== 'hold') return;
       fastUntil = performance.now() + 1000;
-      if (knock(e)) {
-        clearTimeout(upT);
-        upT = 0;
-        zero();
-        banked = true;
-        post('busy').catch(() => {});
-        S = 'out';
-        t0 = 0;
-        fire('busy');
-        return;
-      }
+      if(knock(e)){clearTimeout(upT);upT=0;S='wait';t0=2.4;banked=true;idle=still=0;change('menu');late();return}
       const flew = toss(e);
       all();
       S = 'wait';
@@ -1260,7 +1401,7 @@
         positionInput();
       }
     });
-    on(cv, 'webglcontextlost', dispose);
+    on(cv, 'webglcontextlost', dispose);controls(performance.now(),.016);
     raf = requestAnimationFrame(run);
     /* 捏形象时摆在中间给她看 */
     function pose(d) {

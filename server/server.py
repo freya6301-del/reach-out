@@ -164,7 +164,7 @@ async def touch(request: Request):
             on_event("【手】她喊你伸手过去。")
         return {"ok": True}
     if end == "busy":
-        on_event("【手】她快速轻敲两下让你先回去：她在忙，不是不理你，别追着说。")
+        on_event("【手】她在菜单里选了「回去吧」：她在忙，不是不理你，别追着说。")
         return {"ok": True}
     kinds = b.get("kinds") if isinstance(b.get("kinds"), dict) else {}
     did = "、".join(f"{k} {int(number(kinds.get(k), 999))} 回" for k in HOWS if number(kinds.get(k), 999) >= 1)
