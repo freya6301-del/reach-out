@@ -31,8 +31,8 @@ if len(TOKEN) < 16:         # 写在最外面：不管用哪种方式启动，�
 MOVES = ("来", "拱", "蹭", "缩", "走", "甩", "说")
 SIDES = ("", "左", "右", "上", "下")
 SKINS = ("银", "珠", "墨", "爪", "泡", "蜜", "狗", "雪", "云", "幽灵", "星")
-HOWS = ("戳", "捏", "揉", "搓", "拉", "按")
-EVENTS = ("poke", "pinch", "hold", "scrub", "pull", "press", "up", "melt", "busy")
+HOWS = ("戳", "捏", "揉", "搓", "拉", "按", "甩")
+EVENTS = ("poke", "pinch", "hold", "scrub", "pull", "press", "fling", "up", "melt", "busy")
 
 listeners: set[asyncio.Queue] = set()
 state = {"on": True, "diy": []}
@@ -164,7 +164,7 @@ async def touch(request: Request):
             on_event("【手】她喊你伸手过去。")
         return {"ok": True}
     if end == "busy":
-        on_event("【手】她往右一拨让你先回去：她在忙，不是不理你，别追着说。")
+        on_event("【手】她快速轻敲两下让你先回去：她在忙，不是不理你，别追着说。")
         return {"ok": True}
     kinds = b.get("kinds") if isinstance(b.get("kinds"), dict) else {}
     did = "、".join(f"{k} {int(number(kinds.get(k), 999))} 回" for k in HOWS if number(kinds.get(k), 999) >= 1)

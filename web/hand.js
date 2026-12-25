@@ -311,11 +311,6 @@
       lastN = 0,
       idle = 0,
       met = false,
-      vx = 0,
-      lx = 0,
-      lt = 0,
-      sx = 0,
-      sx0 = 0,
       toldHold = false;
     function obey(c) {
       if (S === 'pose') return;
@@ -336,7 +331,7 @@
       bd = {};
     const slow = () => 1 + 0.9 * (bd.tired || 0) + 0.8 * (bd.lazy || 0) - 0.45 * Math.max(0, (bd.want || 0.5) - 0.5); // tired/lazy 越高越慢，want 越高越急
     /* 戳捏揉搓拉按各有一兜话，过来之前就写好，碰到哪儿当场回，不用等模型 */
-    const HOW = { 戳: 'poke', 捏: 'pinch', 揉: 'hold', 搓: 'scrub', 拉: 'pull', 按: 'press' };
+    const HOW = { 戳: 'poke', 捏: 'pinch', 揉: 'hold', 搓: 'scrub', 拉: 'pull', 按: 'press', 甩: 'fling' };
     const take = (e) => {
       const c = then[e];
       if (!c) return;
@@ -430,6 +425,7 @@
       return { ...acc, kinds: { ...acc.kinds }, hard: +peak.toFixed(2) };
     };
     function go(at, as) {
+      tapAt = -Infinity;
       skin = Math.max(0, SKIN.indexOf(as));
       side =
         at && SIDE.indexOf(at) > 0 ? SIDE.indexOf(at) : [1, 2, 3, 4].filter((x) => x !== side)[Math.floor(Math.random() * 3)];
@@ -567,16 +563,16 @@
           S = 'off';
         }
       }
-      if (S === 'swept') {
-        k = 60;
-        c = 7;
-        tx = lw + 60;
+      if (S === 'fling') {
+        fly -= d;
+        tx = tip.x;
         ty = tip.y;
-        r = 22;
-        ws = 0.8;
-        if (t0 > 1.1) {
-          S = 'off';
-          sum = { held: 0, rub: 0, far: 0, grabs: 0 };
+        k = 0;
+        c = 1.1;
+        r = 28;
+        if (fly <= 0 || Math.hypot(tip.vx, tip.vy) < 110) {
+          S = 'wait';
+          t0 = 2.4;
         }
       }
       if (S === 'out') {
@@ -655,6 +651,10 @@
       tip.vy += ((ty - tip.y) * k - tip.vy * c) * d;
       tip.x += tip.vx * d;
       tip.y += tip.vy * d;
+      if (S === 'fling') {
+        bounce('x', 'vx', lw);
+        bounce('y', 'vy', lh);
+      }
       const spread = S === 'hold' ? 13 + Math.min(1, sp / 500) * 17 : 3;
       L.forEach((o, i) => {
         o.a += d * (S === 'hold' ? 0.5 + sp / 260 : 0.3);
@@ -744,6 +744,7 @@
       pinched = false,
       finger0 = null;
     const kind = () => {
+      if (flung) return '甩';
       if (pinched) return '捏';
       if (held < 0.32 && path < 26) return '戳';
       if (path < 60) return '按';
@@ -799,7 +800,55 @@
       }
       ang = a;
     };
+    let dn = 0, tapAt = -Infinity, flung = false, fly = 0;
+    const fv = { x: 0, y: 0, at: 0, p: null };
+    const knock = (e) => {
+      const short = e.timeStamp - dn < 230 && path < 16 && !pinched;
+      const double = short && e.timeStamp - tapAt < 360;
+      tapAt = short && !double ? e.timeStamp : -Infinity;
+      return double;
+    };
+    const swing = (e, first) => {
+      const p = turn(e.clientX, e.clientY);
+      const dt = e.timeStamp - fv.at;
+      if (first) {
+        fv.x = fv.y = 0;
+      } else {
+        if (dt < 5) return;
+        const gain = dt > 90 ? 1 : 0.55;
+        fv.x += ((p.x - fv.p.x) * 1000 / dt - fv.x) * gain;
+        fv.y += ((p.y - fv.p.y) * 1000 / dt - fv.y) * gain;
+      }
+      fv.at = e.timeStamp;
+      fv.p = p;
+    };
+    const toss = (e) => {
+      const speed = Math.hypot(fv.x, fv.y);
+      const net = Math.hypot(g1[0] - g0[0], g1[1] - g0[1]);
+      if (pinched || e.timeStamp - fv.at > 90 || path < 30) return false;
+      if (!(speed > 1800 || (speed > 700 && net / path > 0.6))) return false;
+      const scale = Math.min(1, 1900 / speed);
+      tip.vx = fv.x * scale;
+      tip.vy = fv.y * scale;
+      flung = true;
+      fly = 1.5;
+      return true;
+    };
+    function bounce(axis, velocity, limit) {
+      const m = R + 6;
+      if ((tip[axis] < m && tip[velocity] < 0) || (tip[axis] > limit - m && tip[velocity] > 0)) {
+        tip[axis] = tip[axis] < m ? m : limit - m;
+        vw += (axis === 'x' ? -1 : 1) * Math.min(9, Math.abs(tip[velocity]) / 150);
+        tip[velocity] *= -0.74;
+        shock = 0.35;
+      }
+    }
     const press = (e, first) => {
+      if (first) {
+        dn = e.timeStamp;
+        flung = false;
+      }
+      swing(e, first);
       trace(e, first);
       const a = (e.width || 1) * (e.height || 1),
         p = e.pressure || 0;
@@ -992,7 +1041,7 @@
         return;
       }
       raf = requestAnimationFrame(run);
-      const gap = S === 'wait' && t0 > 2 ? 78 : S === 'hold' ? 15 : 31;
+      const gap = S === 'wait' && t0 > 2 ? 78 : (S === 'hold' || S === 'fling') ? 15 : 31;
       if (now - last < gap) return;
       const d = Math.min(0.1, (now - last) / 1000 || 0.016);
       last = now;
@@ -1023,7 +1072,7 @@
         (p.y - radius) +
         'px);pointer-events:' +
         (owner !== null ||
-        (['in', 'wait', 'cling', 'sulk'].includes(S) &&
+        (['in', 'wait', 'cling', 'sulk', 'fling'].includes(S) &&
           p.x - radius >= 30 &&
           p.x + radius <= w - 30 &&
           p.y - radius >= topInset &&
@@ -1054,9 +1103,6 @@
       met = true;
       idle = 0;
       toldHold = false;
-      vx = 0;
-      lx = sx = sx0 = e.clientX;
-      lt = e.timeStamp;
       clearTimeout(upT);
       sum = { held: 0, rub: 0, far: 0, grabs: sum.grabs + 1 };
       sp = rub = held = still = 0;
@@ -1079,14 +1125,7 @@
       if (owner !== e.pointerId || S !== 'hold') return;
       e.stopPropagation();
       press(e);
-      const dt = e.timeStamp - lt;
-      if (dt > 4) {
-        vx = 0.5 * vx + (0.5 * (e.clientX - lx) * 1000) / dt;
-        lx = e.clientX;
-        lt = e.timeStamp;
-      }
       finger = turn(e.clientX, e.clientY);
-      sx = e.clientX;
       sum.far = Math.max(sum.far, Math.hypot(finger.x - from.x, finger.y - from.y));
     });
     on(hit, 'pointerup', (e) => {
@@ -1101,19 +1140,25 @@
       P2 = null;
       pz = 1;
       if (S !== 'hold') return;
-      if (e.clientX - sx0 > 54 && e.timeStamp - lt < 180 && (vx > 240 || e.clientX > w - 36)) {
+      if (knock(e)) {
+        clearTimeout(upT);
+        upT = 0;
         zero();
+        banked = true;
         post('busy').catch(() => {});
+        S = 'out';
+        t0 = 0;
         fire('busy');
-        dispose();
         return;
       }
+      const flew = toss(e);
       all();
       S = 'wait';
       t0 = 2.4;
       idle = 0;
       endAt = performance.now() + 75000;
       fire('up');
+      if (flew) S = 'fling';
       late();
     });
     for (const event of ['pointercancel', 'lostpointercapture'])
@@ -1123,6 +1168,7 @@
         finger = null;
         P2 = null;
         pz = 1;
+        tapAt = -Infinity;
         if (S === 'hold') {
           S = 'wait';
           t0 = 2.4;

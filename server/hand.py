@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """给 AI 用的命令：伸手、动一下、说一句。要先设 HAND_TOKEN（和后端同一串）。
 
-  python hand.py 来 "来捏" 样=云 从=右 戳="哎|再戳咬你" 揉="别停" 松=蹭:"怎么松手了" 化="化你手心里了" 拨="你忙"
+  python hand.py 来 "来捏" 样=云 从=右 戳="哎|再戳咬你" 揉="别停" 松=蹭:"怎么松手了" 化="化你手心里了" 甩="接住啦" 敲="你忙"
   python hand.py 回 "听见了"
 
 动作：来 拱 蹭 缩 走 甩 说。揣着的话用 | 隔开，碰一下用掉一句；松=动作:"话" 是松手后先动再说。
@@ -12,7 +12,7 @@ import sys
 import urllib.error
 import urllib.request
 
-EVENTS = {"戳": "poke", "捏": "pinch", "揉": "hold", "搓": "scrub", "拉": "pull", "按": "press", "松": "up", "化": "melt", "拨": "busy"}
+EVENTS = {"戳": "poke", "捏": "pinch", "揉": "hold", "搓": "scrub", "拉": "pull", "按": "press", "松": "up", "化": "melt", "甩": "fling", "敲": "busy", "拨": "busy"}
 MOVES = ("来", "拱", "蹭", "缩", "走", "甩", "说")
 
 
