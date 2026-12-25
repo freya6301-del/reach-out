@@ -1,0 +1,10 @@
+data.json
+data.tmp
+__pycache__/
+*.pyc
+.env
+*.keystore
+*.jks
+*.apk
+*.idsig
+build/

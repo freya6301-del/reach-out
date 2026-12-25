@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>reach-out</title>
+<style>
+  body{margin:0;min-height:100vh;box-sizing:border-box;padding:72px 24px 40px;background:linear-gradient(#efe9e3,#d9cfc7);color:#3d3733;font:16px/1.7 system-ui}
+  main{max-width:440px;margin:auto}h1{font-size:26px;margin:0 0 4px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+  button,input[type=password],select{min-height:44px;box-sizing:border-box;padding:0 16px;border:1px solid #b9ada2;border-radius:22px;background:#fff;color:inherit;font:inherit}
+  input[type=password]{flex:1;min-width:0}label{display:flex;gap:8px;align-items:center;min-height:44px}
+</style>
+<main>
+  <h1>伸手</h1>
+  <p>不接后端也能玩：挑一身，点「伸过来」，戳它、捏它、揉它、来回搓它、按住不动，或者往右一拨让它走。</p>
+  <div class="row"><select id="skin" aria-label="样子"></select><button id="go">伸过来</button></div>
+  <p>接上后端，手那头就是你家的 AI：</p>
+  <form class="row" id="f"><input id="k" type="password" placeholder="HAND_TOKEN" aria-label="HAND_TOKEN" autocomplete="off"><button>接上</button></form>
+  <div class="row"><button id="ask">喊他伸手</button><button id="diy">捏一个</button></div>
+  <label><input type="checkbox" id="on" checked>让他随时伸手</label>
+  <p id="note" role="status"></p>
+</main>
+<script src="hand.js"></script>
+<script src="diy.js"></script>
+<script>
+const $ = id => document.getElementById(id), note = t => { $('note').textContent = t; };
+$('skin').append(...['云', '幽灵', '星', '银', '珠', '墨', '爪', '泡', '蜜', '狗', '雪'].map(x => new Option(x)));
+const say = (...a) => a.map(x => ({ do: '说', say: x }));
+$('go').onclick = () => Hand.move({ do: '来', at: '右', as: $('skin').value, say: '来捏我', then: {
+  poke: say('哎', '再戳咬你'), pinch: say('脸要变形了'), hold: say('嗯，就这么揉'), scrub: say('要着火了'), pull: say('拽我去哪儿'),
+  press: say('舍不得我吧'), up: [{ do: '蹭', say: '怎么松手了' }], melt: say('化你手心里了'), busy: say('好，你忙') } });
+const link = async t => {
+  Hand.start({ api: '/hand', token: t, name: '他' });
+  try { $('on').checked = (await Hand.call('/enabled')).on; localStorage.hand_token = t; note('接上了'); } catch (e) { note('没接上，看看后端开没开、钥匙对不对'); }
+};
+$('f').onsubmit = e => { e.preventDefault(); $('k').blur(); link($('k').value.trim()); };
+$('ask').onclick = () => Hand.ask().then(() => note('喊了，等他伸手')).catch(() => note('先接上后端'));
+$('diy').onclick = () => HandDIY.open();
+$('on').onchange = e => Hand.enable(e.target.checked).catch(() => { note('没存上'); e.target.checked = !e.target.checked; });
+if (localStorage.hand_token) link(localStorage.hand_token);
+</script>
+</html>
