@@ -13,6 +13,8 @@ Made by Freya, Frey & Aurel
 - **打字**：双敲打开菜单，点「说话」打字（不接后端时只演示，不发送），回的话从手边冒出来。
 - **总开关**：关了就不来。打字、全屏、开着弹窗的时候也不来。
 
+**第一次来，照着[教程](教程.md)一步步做。**
+
 ## 试玩：不接 AI 也能打开看看
 
 用浏览器打开 `web/index.html`，点「伸过来」。不用后端。
@@ -62,7 +64,7 @@ python hand.py 回 "听见了"      # 回她打的字
   "then": { "poke": [{ "do": "说", "say": "哎" }], "up": [{ "do": "蹭", "say": "没够" }] } }
 ```
 
-`body` 可以不给：`tired`、`lazy` 越高动得越慢，`want` 越高越急，`fear` 越高越抖，都是 0 到 1。`then` 的键：`poke pinch hold scrub pull press fling up melt busy`。
+`body` 可以不给：`tired`、`lazy` 越高动得越慢，`want` 越高越急，`fear` 越高越抖，都是 0 到 1。`then` 的键：`poke pinch hold scrub pull press fling impact peek stay up melt busy`。
 
 ## 安卓和 iOS
 
