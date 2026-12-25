@@ -121,6 +121,48 @@ async def stream():
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+ROAM = ("去", "爬", "趴", "睡", "躲", "蹭手")
+
+
+def route_steps(items):
+    """Validate a bounded sequence. Rectangles on the wire are L,T,R,B."""
+    def check(ok):
+        if not ok:
+            raise HTTPException(400, "漫游动作或坐标不合法")
+    def between(x, lo=0, hi=1):
+        return type(x) in (int, float) and lo <= x <= hi
+    check(isinstance(items, list) and 1 <= len(items) <= 8)
+    total = 0
+    result = []
+    for item in items:
+        check(isinstance(item, dict) and item.get("do") in ROAM)
+        step = {"do": item["do"]}
+        if "at" in item:
+            x = item["at"]
+            check(x in ("左上", "上", "右上", "左", "中", "右", "左下", "下", "右下")
+                  or (isinstance(x, list) and len(x) == 2 and all(between(n) for n in x)))
+            step["at"] = x
+        if "edge" in item:
+            check(item["edge"] in SIDES[1:])
+            step["edge"] = item["edge"]
+        if "rect" in item:
+            r = item["rect"]
+            check(isinstance(r, list) and len(r) == 4 and all(between(n) for n in r)
+                  and r[0] < r[2] and r[1] < r[3])
+            step["rect"] = r
+        for k, low, high in (("from", 0, 1), ("along", 0, 1), ("seconds", .45, 6),
+                             ("wait", 0, 8), ("ttl", 15, 300)):
+            if k in item:
+                check(between(item[k], low, high))
+                step[k] = item[k]
+        if isinstance(item.get("say"), str):
+            step["say"] = item["say"][:40]
+        total += step.get("seconds", 3.3 if step["do"] == "爬" else 1.25) + step.get("wait", .6)
+        result.append(step)
+    check(total <= 30)
+    return result
+
+
 @app.post("/hand/move", dependencies=guard)
 async def move(request: Request):
     """AI 调这个：伸手、动一下、说一句。"""
@@ -128,7 +170,12 @@ async def move(request: Request):
     b = await body_of(request)
     if not state["on"]:
         raise HTTPException(409, "总开关关着，别伸")
-    if b.get("do") not in MOVES or b.get("at", "") not in SIDES:
+    steps = None
+    if b.get("do") in ROAM:
+        steps = route_steps(b.get("steps", [b]))
+        if steps[0]["do"] != b["do"]:
+            raise HTTPException(400, "do 要和第一步一致")
+    elif b.get("do") not in MOVES or b.get("at", "") not in SIDES:
         raise HTTPException(400, "do 要是 " + " ".join(MOVES) + "；at 要是 左 右 上 下")
     skin = str(b.get("as", ""))
     own = next((x for x in state["diy"] if x["name"] == skin), None)
@@ -141,6 +188,9 @@ async def move(request: Request):
          "body": {k: number(feel[k], 1) for k in ("tired", "lazy", "want", "fear") if k in feel}}
     if own:
         c["diy"] = own
+    if steps:
+        c["steps"] = steps
+        c["at"] = ""
     push("hand", c)
     return {"n": last_n, "watching": len(listeners)}
 

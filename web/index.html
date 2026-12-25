@@ -14,18 +14,26 @@
   <h1>伸手</h1>
   <p>不接后端也能玩：挑一身，点「伸过来」，戳它、捏它、揉它、来回搓它、按住不动，甩出去看它贴墙下滑、探头再爬回来，或快速轻敲两下打开菜单。</p>
   <div class="row"><select id="skin" aria-label="样子"></select><button id="go">伸过来</button></div>
+  <div class="row"><button id="tour">走一圈</button><button id="rest">趴下</button><button id="nap">睡一会</button></div>
+  <div class="row" data-hand-bar><textarea data-hand-compose rows="2" style="width:100%;font:inherit" autocomplete="off" placeholder="先伸手，再点这里试键盘停靠。此框不会发送。"></textarea></div>
   <p>接上后端，手那头就是你家的 AI：</p>
   <form class="row" id="f"><input id="k" type="password" placeholder="HAND_TOKEN" aria-label="HAND_TOKEN" autocomplete="off"><button>接上</button></form>
   <div class="row"><button id="ask">喊他伸手</button><button id="diy">捏一个</button></div>
   <label><input type="checkbox" id="on" checked>让他随时伸手</label>
   <p id="note" role="status"></p>
 </main>
-<script src="hand.js"></script>
+<script src="hand.js?v=2"></script>
 <script src="diy.js"></script>
 <script>
 const $ = id => document.getElementById(id), note = t => { $('note').textContent = t; };
 $('skin').append(...['云', '幽灵', '星', '银', '珠', '墨', '爪', '泡', '蜜', '狗', '雪'].map(x => new Option(x)));
 const say = (...a) => a.map(x => ({ do: '说', say: x }));
+const rail = [0.17, 0.32, 0.83, 0.65];
+$('tour').onclick = () => Hand.move({do:'去', as:$('skin').value, steps:[
+  {do:'去',at:'左上'}, {do:'爬',rect:rail,edge:'上',from:0.1,along:0.7},
+  {do:'趴',rect:rail,edge:'上',along:0.7,wait:2}, {do:'睡',at:'右上'}]});
+$('rest').onclick = () => Hand.move({do:'趴',as:$('skin').value,rect:rail,edge:'上',along:0.5});
+$('nap').onclick = () => Hand.move({do:'睡',as:$('skin').value,at:'右上'});
 $('go').onclick = () => Hand.move({ do: '来', at: '右', as: $('skin').value, say: '来捏我', then: {
   poke: say('哎', '再戳咬你'), pinch: say('脸要变形了'), hold: say('嗯，就这么揉'), scrub: say('要着火了'), pull: say('拽我去哪儿'),
   press: say('舍不得我吧'), fling: say('弹回来啦'), up: [{ do: '蹭', say: '怎么松手了' }], melt: say('化你手心里了'), busy: say('好，你忙') } });

@@ -107,6 +107,11 @@ public final class HandSettings extends Activity {
         url=entry("HTTPS 地址，含 /hand",17);key=entry("token（保留原值请留空）",129);
         try{url.setText(LocalConfig.read(this).base);}catch(Exception ignored){}
         status=new TextView(this);page.addView(status);
+        CheckBox park=new CheckBox(this);
+        park.setText("键盘打开时允许已显示的水珠停靠（可拖动，不读输入；敏感页面可能识别不到）");
+        park.setChecked(prefs(this).getBoolean("park",false));
+        park.setOnCheckedChangeListener((v,on)->prefs(this).edit().putBoolean("park",on).apply());
+        page.addView(park);
         button("选择允许的应用",this::pick);
         button("1 · 显示在其他应用上层",()->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName()))));
         button("2 · 使用情况访问",()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
@@ -117,7 +122,7 @@ public final class HandSettings extends Activity {
         button("保存并启动本机接收",this::startLocal);
         button("停止本机接收",()->{stopLocal();status.setText("本机已停止");});
         button("停止并清除本机配置",()->{
-            stopLocal();prefs(this).edit().clear().apply();url.setText("");key.setText("");
+            stopLocal();park.setChecked(false);prefs(this).edit().clear().apply();url.setText("");key.setText("");
             status.setText(LocalConfig.clear(this)?"本机配置已清除":"无法删除配置，请在系统设置清除数据");
         });
         label("先启动，再切到所选应用。双敲水珠打开菜单；通知可随时收回。服务端总开关独立，关闭后本机也不显示。");

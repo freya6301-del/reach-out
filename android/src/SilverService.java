@@ -21,7 +21,7 @@ public final class SilverService extends ContextWrapper {
         if(active!=null&&(active.held||active.writing()||SystemClock.elapsedRealtime()+120000<active.replyUntil)){restart();return;}
         hide("闲置");
     }};
-    void restart(){main.removeCallbacks(timeout);main.postDelayed(timeout,active!=null&&active.snoozing?90000:15000);}
+    void restart(){main.removeCallbacks(timeout);main.postDelayed(timeout,active!=null&&active.snoozing?300000:15000);}
     final BroadcastReceiver screenOff=new BroadcastReceiver(){public void onReceive(Context c,Intent i){hide("锁屏");}};
     boolean enabled(){
         return StreamService.enabled&&HandSettings.prefs(this).getBoolean("consent",false)&&SystemClock.elapsedRealtime()>=quietUntil;
@@ -67,8 +67,8 @@ public final class SilverService extends ContextWrapper {
     }
     void accept(JSONObject c){
         String action=c.optString("do");
-        if(!action.matches("来|拱|蹭|走|缩|甩|说"))return;
-        if(active==null&&waiting.isEmpty()&&!"来".equals(action))return;
+        if(!action.matches("来|拱|蹭|走|缩|甩|说|去|爬|趴|睡|躲|蹭手"))return;
+        if(active==null&&waiting.isEmpty()&&!action.matches("来|去|爬|趴|睡|躲|蹭手"))return;
         if(waiting.size()>=12){hide("队列已满");return;}
         waiting.addLast(c);
         checkHost();

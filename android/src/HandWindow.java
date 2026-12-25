@@ -43,7 +43,7 @@ final class HandWindow extends FrameLayout {
         if(!closed&&ready)web.evaluateJavascript("window.Hand&&Hand."+method+"(JSON.parse("+JSONObject.quote(String.valueOf(value))+"))",null);
     }
     boolean canShowReply(){
-        return !closed&&service.active==this&&editor==null&&ready&&web.isShown()&&web.getWindowVisibility()==VISIBLE
+        return !closed&&dockTop==0&&service.active==this&&editor==null&&ready&&web.isShown()&&web.getWindowVisibility()==VISIBLE
             &&service.allowed()&&!obstructed();
     }
     // /say may reach the stream before /send returns. Keep only a bounded
@@ -63,7 +63,7 @@ final class HandWindow extends FrameLayout {
     }
     void setTools(String json){
         if(closed)return;
-        tools.setEmpty();
+        tools.setEmpty();if(dockTop>0)return;
         try{
             org.json.JSONArray list=new org.json.JSONArray(json);
             if(list.length()>3)throw new IllegalArgumentException();
@@ -77,14 +77,42 @@ final class HandWindow extends FrameLayout {
                 Region part=new Region();part.setPath(path,new Region(0,0,width,height));tools.op(part,Region.Op.UNION);
             }
         }catch(Exception invalid){tools.setEmpty();}
-        hit(cx,cy,radius);
+        region(cx,cy,radius);
+    }
+    int dockTop;
+    boolean dockGesture;
+    void parkAt(int y){
+        if(closed||dockTop==y)return;
+        dockTop=y;tools.setEmpty();hit(0,0,0);
+        android.content.SharedPreferences pref=HandSettings.prefs(service);
+        try{
+            JSONObject data=new JSONObject().put("top",y)
+                .put("ratio",pref.getFloat("park-x:"+service.host,.22f))
+                .put("offset",pref.getInt("park-y:"+service.host,0));
+            script("dock",data);
+        }catch(Exception ignored){}
+        service.restart();
     }
     boolean obstructed(){
         WindowInsets i=getRootWindowInsets();
-        return i==null||HandPolicy.blockedByInsets(service.host,imeTail.blocked(SystemClock.elapsedRealtime(),i.isVisible(WindowInsets.Type.ime()),writing()),i.isVisible(WindowInsets.Type.statusBars()));
+        if(i==null||HandPolicy.blockedByInsets(service.host,false,i.isVisible(WindowInsets.Type.statusBars())))return true;
+        boolean ime=imeTail.blocked(SystemClock.elapsedRealtime(),i.isVisible(WindowInsets.Type.ime()),writing());
+        if(!ime){if(dockTop!=0)parkAt(0);return false;}
+        if(!ready||editor!=null||held||!HandSettings.prefs(service).getBoolean("park",false))return true;
+        int inset=i.getInsets(WindowInsets.Type.ime()).bottom;
+        int bar=i.getInsets(WindowInsets.Type.navigationBars()).bottom;
+        if(inset<=bar+6*density||height-inset<100*density)return true;
+        parkAt(Math.round((height-inset)/density));
+        return false;
     }
-    void hit(int x,int y,int r){
+    int ovalX,ovalY;
+    void hit(int x,int y,int r){ovalX=ovalY=0;region(x,y,r);}
+    void region(int x,int y,int r){
         if(closed)return;
+        if(dockTop>0){
+            if(ovalX!=Math.round(21*density)||ovalY!=Math.round(7*density)||
+                y+ovalY>dockTop*density||Math.min(x,width-x)<ovalX)r=0;
+        }
         cx=x;cy=y;radius=r;
         AttachedSurfaceControl ctl=getRootSurfaceControl();
         if(ctl==null){
@@ -94,7 +122,8 @@ final class HandWindow extends FrameLayout {
         Region touch=new Region();
         if(r>0){
             Path circle=new Path();
-            circle.addCircle(x,y,r,Path.Direction.CW);
+            if(ovalX>0)circle.addOval(x-ovalX,y-ovalY,x+ovalX,y+ovalY,Path.Direction.CW);
+            else circle.addCircle(x,y,r,Path.Direction.CW);
             touch.setPath(circle,new Region(0,0,width,height));
         }
         touch.op(tools,Region.Op.UNION);
@@ -154,6 +183,12 @@ final class HandWindow extends FrameLayout {
             if(!service.allowed()||obstructed())return false;
             toolGesture=tools.contains((int)e.getX(),(int)e.getY());
         }
+        if(action==MotionEvent.ACTION_DOWN)dockGesture=dockTop>0;
+        if(dockGesture){
+            if(action==MotionEvent.ACTION_DOWN&&(radius<=0||Math.hypot(e.getX()-cx,e.getY()-cy)>radius+1))return false;
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)dockGesture=false;
+            return dockTop>0&&super.dispatchTouchEvent(e);
+        }
         if(toolGesture){
             if(action==MotionEvent.ACTION_UP){toolUp=SystemClock.elapsedRealtime();service.restart();}
             if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)toolGesture=false;
@@ -196,7 +231,7 @@ final class HandWindow extends FrameLayout {
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         web.layout(0,0,width,height);
-        hit(cx,cy,radius);
+        region(cx,cy,radius);
     }
     void command(JSONObject c){
         String raw=c.toString();if(raw.length()>32768||closed)return;
@@ -211,13 +246,28 @@ final class HandWindow extends FrameLayout {
         removeView(web);web.removeJavascriptInterface("NativeHand");web.stopLoading();web.destroy();
     }
     final class Bridge {
+        @JavascriptInterface public void parkHit(final int x,final int y){
+            service.main.post(new Runnable(){public void run(){
+                if(closed||dockTop<=0||editor!=null)return;
+                ovalX=Math.round(21*density);ovalY=Math.round(7*density);
+                region(Math.round(x*density),Math.round(y*density),ovalX);
+            }});
+        }
+        @JavascriptInterface public void park(final double ratio,final int offset){
+            service.main.post(new Runnable(){public void run(){
+                if(closed||dockTop==0||service.host==null||!service.allowed())return;
+                if(!Double.isFinite(ratio)||ratio<0||ratio>1)return;
+                HandSettings.prefs(service).edit().putFloat("park-x:"+service.host,(float)ratio)
+                    .putInt("park-y:"+service.host,Math.min(dockTop,Math.max(0,offset))).apply();
+            }});
+        }
         @JavascriptInterface public void tools(final String json){
             if(json!=null&&json.length()<256)post(new Runnable(){public void run(){setTools(json);}});
         }
         @JavascriptInterface public void compose(final String tint){
             service.main.post(new Runnable(){public void run(){
                 if(closed)return;
-                if(editor!=null||toolUp==0||SystemClock.elapsedRealtime()-toolUp>850||!service.allowed()||obstructed()){
+                if(editor!=null||toolUp==0||SystemClock.elapsedRealtime()-toolUp>850||!service.allowed()||obstructed()||dockTop>0){
                     script("editing",JSONObject.quote("cancel"));return;
                 }
                 toolUp=0;
@@ -235,9 +285,17 @@ final class HandWindow extends FrameLayout {
         @JavascriptInterface public void snooze(final boolean enabled){
             service.main.post(new Runnable(){public void run(){setSnoozing(enabled);}});
         }
+        @JavascriptInterface public void oval(final int x,final int y,final boolean horizontal){
+            service.main.post(new Runnable(){public void run(){
+                if(closed||held||dockTop>0||editor!=null)return;
+                ovalX=Math.round((horizontal?41:15)*density);
+                ovalY=Math.round((horizontal?15:41)*density);
+                region(Math.round(x*density),Math.round(y*density),Math.max(ovalX,ovalY));
+            }});
+        }
         @JavascriptInterface public void hit(final int x,final int y,final int r){
             service.main.post(new Runnable(){public void run(){
-                if(!closed&&!held)HandWindow.this.hit(Math.round(x*density),Math.round(y*density),Math.round(Math.min(44,Math.max(0,r))*density));
+                if(!closed&&!held&&dockTop==0)HandWindow.this.hit(Math.round(x*density),Math.round(y*density),Math.round(Math.min(44,Math.max(0,r))*density));
             }});
         }
         @JavascriptInterface public void end(){service.main.post(new Runnable(){public void run(){if(!closed)service.hide("已收回");}});}
